@@ -430,6 +430,11 @@ class MainWindow(QMainWindow):
         graph_panel = QFrame(); graph_panel.setObjectName("panel"); graph_layout = QVBoxLayout(graph_panel)
         graph_layout.setContentsMargins(10, 10, 10, 8)
         self.eq_graph = EQCurveWidget(load_eq()); self.eq_graph.pointsChanged.connect(self.sync_point_fields)
+        self.eq_save_timer = QTimer(self)
+        self.eq_save_timer.setSingleShot(True)
+        self.eq_save_timer.setInterval(400)
+        self.eq_save_timer.timeout.connect(self._write_eq_profile)
+        self.eq_graph.pointsChanged.connect(self.queue_eq_save)
         self.eq_graph.selectionChanged.connect(self.load_selected_fields); graph_layout.addWidget(self.eq_graph)
         layout.addWidget(graph_panel, 1)
 
@@ -443,7 +448,7 @@ class MainWindow(QMainWindow):
 
         buttons = QHBoxLayout()
         self.save_headset_btn = QPushButton("SAVE FIVE BANDS TO HEADSET"); self.save_headset_btn.setObjectName("primary"); self.save_headset_btn.setEnabled(False); self.save_headset_btn.clicked.connect(self.save_to_headset); buttons.addWidget(self.save_headset_btn)
-        save = QPushButton("SAVE LOCAL PROFILE"); save.clicked.connect(self.save_eq); buttons.addWidget(save)
+        save = QPushButton("SAVE LOCAL PROFILE"); save.setToolTip("EQ changes save automatically; click to save immediately."); save.clicked.connect(self.save_eq); buttons.addWidget(save)
         reset = QPushButton("RESET CURVE"); reset.clicked.connect(self.reset_eq); buttons.addWidget(reset); buttons.addStretch(); layout.addLayout(buttons)
         warning = QLabel("This graph has exactly five EQ bands. Drag each dot to adjust its frequency and gain. Local profiles save all five bands; the A50 Gen 4 headset stores five gain values. Frequency positions are not currently programmable through the verified headset interface.")
         warning.setWordWrap(True); warning.setStyleSheet("color:#ffcf70;font-weight:600;"); layout.addWidget(warning)
@@ -752,12 +757,20 @@ class MainWindow(QMainWindow):
             f"Your Game / Chat balance preference was saved locally:\n{BALANCE_FILE}"
         )
 
-    def save_eq(self):
+    def queue_eq_save(self):
+        """Debounce local writes while the user is dragging EQ points."""
+        self.eq_save_timer.start()
+
+    def _write_eq_profile(self):
         CONFIG.mkdir(parents=True, exist_ok=True)
         points = sorted(self.eq_graph.points, key=lambda point: point["hz"])[:5]
         if len(points) != 5:
             points = [dict(point) for point in DEFAULTS]
         EQ_FILE.write_text(json.dumps(points, indent=2), encoding="utf-8")
+
+    def save_eq(self):
+        self.eq_save_timer.stop()
+        self._write_eq_profile()
         QMessageBox.information(self, "EQ profile saved", f"Your parametric EQ curve was saved locally:\n{EQ_FILE}")
 
     def reset_eq(self):

@@ -102,6 +102,14 @@ def set_dpi_stages(device, values):
     return dpi_stages(device)[1]
 
 
+def mouse_snapshot(device):
+    """Read the current profile, DPI slots, and button actions for the UI."""
+    profile, stages = dpi_stages(device)
+    count = button_count(device)
+    actions = {button: button_action(device, button) for button in range(count)}
+    return profile, stages, count, actions
+
+
 def bind_resolution_cycle(device, button):
     count = button_count(device)
     button = int(button)

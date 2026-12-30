@@ -1,6 +1,6 @@
 import sys, json, traceback, re
 from pathlib import Path
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal, QRunnable, QObject, QThreadPool
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
@@ -29,6 +29,27 @@ DEFAULTS = [
     {"hz": 4000, "gain": 0.0},
     {"hz": 12000, "gain": 0.0},
 ]
+
+
+class BackgroundSignals(QObject):
+    done = pyqtSignal(int, object, object)
+
+
+class BackgroundTask(QRunnable):
+    def __init__(self, task_id, function):
+        super().__init__()
+        self.task_id = task_id
+        self.function = function
+        self.signals = BackgroundSignals()
+
+    def run(self):
+        try:
+            result = self.function()
+            error = None
+        except Exception as exc:
+            result, error = None, str(exc)
+        self.signals.done.emit(self.task_id, result, error)
+
 
 
 def load_eq():
@@ -318,6 +339,9 @@ class MainWindow(QMainWindow):
         self.resize(960, 680)
         self.setMinimumSize(760, 560)
         self._last_hardware_balance = None
+        self._background_tasks = {}
+        self._background_callbacks = {}
+        self._background_task_id = 0
         self.setStyleSheet(f"""
             QMainWindow, QWidget {{ background:{BG}; color:{TEXT}; font-family:'Noto Sans'; font-size:10pt; }}
             QFrame#panel {{ background:{PANEL}; border:1px solid #26394d; border-radius:10px; }}
@@ -437,65 +461,141 @@ class MainWindow(QMainWindow):
             item = self.dpi_stage_editors.takeAt(0)
             if item.widget(): item.widget().deleteLater()
 
+    def run_background(self, function, callback):
+        self._background_task_id += 1
+        task_id = self._background_task_id
+        task = BackgroundTask(task_id, function)
+        self._background_tasks[task_id] = task
+        self._background_callbacks[task_id] = callback
+        task.signals.done.connect(self.background_task_done)
+        QThreadPool.globalInstance().start(task)
+
+    def background_task_done(self, task_id, result, error):
+        self._background_tasks.pop(task_id, None)
+        callback = self._background_callbacks.pop(task_id, None)
+        if callback:
+            callback(result, error)
+
     def scan_logitech_mice(self):
         current = self.logitech_mouse_combo.currentData() if self.logitech_mouse_combo.count() else None
-        self.logitech_mouse_combo.blockSignals(True); self.logitech_mouse_combo.clear()
-        try:
-            for mouse in logitech_backend.list_mice():
+        self.logitech_mouse_status.setText("Looking for supported Logitech mice…")
+        self.run_background(
+            logitech_backend.list_mice,
+            lambda mice, error: self.finish_logitech_scan(mice, error, current),
+        )
+
+    def finish_logitech_scan(self, mice, error, previous_device):
+        self.logitech_mouse_combo.blockSignals(True)
+        self.logitech_mouse_combo.clear()
+        if not error:
+            for mouse in mice or []:
                 self.logitech_mouse_combo.addItem(mouse["name"], mouse["device"])
-            if current:
-                index = self.logitech_mouse_combo.findData(current)
-                if index >= 0: self.logitech_mouse_combo.setCurrentIndex(index)
-        except Exception as exc:
-            self.logitech_mouse_status.setText(str(exc))
+            if previous_device:
+                index = self.logitech_mouse_combo.findData(previous_device)
+                if index >= 0:
+                    self.logitech_mouse_combo.setCurrentIndex(index)
         self.logitech_mouse_combo.blockSignals(False)
         self.solaar_btn.setEnabled(bool(logitech_backend.solaar_path()))
-        if self.logitech_mouse_combo.count(): self.load_logitech_mouse()
+        if error:
+            self.logitech_mouse_status.setText(error)
+        elif self.logitech_mouse_combo.count():
+            self.load_logitech_mouse()
         else:
-            self.dpi_stage_line.set_stages([]); self.clear_dpi_stage_editors(); self.dpi_cycle_button.clear()
-            self.logitech_mouse_status.setText("No supported mouse found. Install libratbag-ratbagd on Nobara/Fedora, then refresh mice. Support depends on the exact model.")
+            self.dpi_stage_line.set_stages([])
+            self.clear_dpi_stage_editors()
+            self.dpi_cycle_button.clear()
+            self.logitech_mouse_status.setText(
+                "No supported mouse found. Install libratbag-ratbagd on Nobara/Fedora, then refresh mice."
+            )
 
     def current_logitech_mouse(self):
         return self.logitech_mouse_combo.currentData()
 
     def load_logitech_mouse(self, *_):
-        device = self.current_logitech_mouse(); self.clear_dpi_stage_editors(); self.dpi_cycle_button.clear()
-        if not device: return
-        try:
-            profile, stages = logitech_backend.dpi_stages(device)
-            self._dpi_profile = profile; self._dpi_stages = stages; self._dpi_spins = []
-            self.dpi_stage_line.set_stages([s["dpi"] for s in stages], next((i for i,s in enumerate(stages) if s["active"]), 0))
-            for i, stage in enumerate(stages):
-                spin = QSpinBox(); spin.setRange(100, 40000); spin.setSingleStep(100); spin.setSuffix(" DPI"); spin.setValue(stage["dpi"])
-                spin.valueChanged.connect(lambda _v, ix=i: self.update_dpi_line(ix))
-                self._dpi_spins.append(spin); self.dpi_stage_editors.addWidget(spin)
-            count = logitech_backend.button_count(device)
-            self.dpi_cycle_button.addItem("Choose a button…", -1)
-            for button in range(1, count):
-                self.dpi_cycle_button.addItem(f"Button {button + 1}", button)
-                if "resolution-cycle-up" in logitech_backend.button_action(device, button).lower(): self.dpi_cycle_button.setCurrentIndex(button)
-            self.logitech_mouse_status.setText(f"Loaded {len(stages)} DPI stages for {self.logitech_mouse_combo.currentText()} • click a dot to edit its value.")
-        except Exception as exc:
-            self.dpi_stage_line.set_stages([]); self.logitech_mouse_status.setText(str(exc))
+        device = self.current_logitech_mouse()
+        self.clear_dpi_stage_editors()
+        self.dpi_cycle_button.clear()
+        if not device:
+            return
+        self.logitech_mouse_status.setText(f"Reading {self.logitech_mouse_combo.currentText()}…")
+        self.run_background(
+            lambda: logitech_backend.mouse_snapshot(device),
+            lambda snapshot, error: self.finish_logitech_mouse_load(device, snapshot, error),
+        )
+
+    def finish_logitech_mouse_load(self, device, snapshot, error):
+        if device != self.current_logitech_mouse():
+            return
+        if error:
+            self.dpi_stage_line.set_stages([])
+            self.logitech_mouse_status.setText(error)
+            return
+        profile, stages, count, actions = snapshot
+        self._dpi_profile = profile
+        self._dpi_stages = stages
+        self._dpi_spins = []
+        self.dpi_stage_line.set_stages(
+            [stage["dpi"] for stage in stages],
+            next((i for i, stage in enumerate(stages) if stage["active"]), 0),
+        )
+        for i, stage in enumerate(stages):
+            spin = QSpinBox()
+            spin.setRange(100, 40000)
+            spin.setSingleStep(100)
+            spin.setSuffix(" DPI")
+            spin.setValue(stage["dpi"])
+            spin.valueChanged.connect(lambda _value, ix=i: self.update_dpi_line(ix))
+            self._dpi_spins.append(spin)
+            self.dpi_stage_editors.addWidget(spin)
+        self.dpi_cycle_button.addItem("Choose a button…", -1)
+        for button in range(1, count):
+            self.dpi_cycle_button.addItem(f"Button {button + 1}", button)
+            action = actions[button].lower()
+            if "resolution-cycle-up" in action:
+                self.dpi_cycle_button.setCurrentIndex(self.dpi_cycle_button.count() - 1)
+        self.logitech_mouse_status.setText(
+            f"Loaded {len(stages)} DPI stages for {self.logitech_mouse_combo.currentText()} • click a dot to edit its value."
+        )
 
     def select_dpi_stage(self, index):
-        if 0 <= index < len(getattr(self, "_dpi_spins", [])): self._dpi_spins[index].setFocus()
+        if 0 <= index < len(getattr(self, "_dpi_spins", [])):
+            self._dpi_spins[index].setFocus()
 
     def update_dpi_line(self, index):
-        if hasattr(self, "_dpi_spins"): self.dpi_stage_line.values[index] = self._dpi_spins[index].value(); self.dpi_stage_line.update()
+        if hasattr(self, "_dpi_spins"):
+            self.dpi_stage_line.values[index] = self._dpi_spins[index].value()
+            self.dpi_stage_line.update()
 
     def apply_dpi_stages(self):
         device = self.current_logitech_mouse()
-        if not device or not getattr(self, "_dpi_spins", None): return
-        try:
-            values = [spin.value() for spin in self._dpi_spins]
+        spins = getattr(self, "_dpi_spins", None)
+        if not device or not spins:
+            return
+        values = [spin.value() for spin in spins]
+        button = self.dpi_cycle_button.currentData()
+        if button is None or button < 0:
+            self.logitech_mouse_status.setText("Choose a mouse button for DPI cycling.")
+            return
+        self.apply_dpi_stages_btn.setEnabled(False)
+        self.logitech_mouse_status.setText("Saving DPI stages and button assignment…")
+
+        def save():
             stages = logitech_backend.set_dpi_stages(device, values)
-            button = self.dpi_cycle_button.currentData()
-            if button is None or button < 0: raise logitech_backend.LogitechBackendError("Choose a mouse button for DPI cycling.")
             action = logitech_backend.bind_resolution_cycle(device, button)
-            self.logitech_mouse_status.setText(f"Saved {len(stages)} DPI stages and assigned Button {button + 1} to cycle them ({action}).")
+            return len(stages), action
+
+        def finished(result, error):
+            self.apply_dpi_stages_btn.setEnabled(True)
+            if error:
+                self.logitech_mouse_status.setText(f"Could not save DPI stages: {error}")
+                return
+            count, action = result
+            self.logitech_mouse_status.setText(
+                f"Saved {count} DPI stages and assigned Button {button + 1} to cycle them ({action})."
+            )
             self.load_logitech_mouse()
-        except Exception as exc: self.logitech_mouse_status.setText(f"Could not save DPI stages: {exc}")
+
+        self.run_background(save, finished)
 
     def open_solaar(self):
         binary = logitech_backend.solaar_path()
@@ -858,25 +958,18 @@ class MainWindow(QMainWindow):
             self.status.setText("Device scan could not complete")
             self.status_detail.setText(str(exc))
             return
-        try:
-            ratbag_mice = logitech_backend.list_mice()
-        except Exception:
-            ratbag_mice = []
-        if hasattr(self, "logitech_mouse_combo"):
-            self.scan_logitech_mice()
-        if not found and not ratbag_mice:
+        if not found:
             self.status.setText("No Logitech or ASTRO USB device detected")
             self.status_detail.setText("Connect a device by USB or receiver, then scan again.")
             self.devices.addItem("No Logitech or ASTRO USB devices found.")
             return
-        self.status.setText(f"Found {len(found) + len(ratbag_mice)} Logitech / ASTRO device record(s)")
-        self.status_detail.setText("Known A50 models use USB IDs; mouse control support comes from ratbagd.")
-        for d in found:
-            item = QListWidgetItem(f"{d.name}\nUSB {d.usb_id}  •  {d.detail}")
-            item.setToolTip(f"Manufacturer: {d.manufacturer}\nProduct: {d.product}")
+        self.status.setText(f"Found {len(found)} connected USB device(s)")
+        self.status_detail.setText("USB discovery identifies hardware; supported mouse controls are shown in Logitech controls.")
+        for device in found:
+            item = QListWidgetItem(f"{device.name}\\nUSB {device.usb_id}  •  {device.detail}")
+            item.setToolTip(f"Manufacturer: {device.manufacturer}\\nProduct: {device.product}")
             self.devices.addItem(item)
-        for mouse in ratbag_mice:
-            self.devices.addItem(f"{mouse['name']}\nMouse controls available • libratbag")
+
 
 def main():
     app = QApplication(sys.argv)

@@ -1,4 +1,4 @@
-import sys, json, traceback
+import sys, json, traceback, re
 from pathlib import Path
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QIcon
@@ -11,6 +11,7 @@ from PyQt6.QtGui import QPainter, QPen, QColor, QPainterPath
 from PyQt6.QtCore import QRectF
 from .devices import discover
 from . import astro_backend
+from . import logitech_backend
 
 ACCENT = "#a78bfa"
 CYAN = "#42d9f5"
@@ -266,7 +267,7 @@ class EQCurveWidget(QWidget):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("A50 Command Center v1.8")
+        self.setWindowTitle("Logitech + ASTRO Command Center")
         self.resize(960, 680)
         self.setMinimumSize(760, 560)
         self._last_hardware_balance = None
@@ -294,15 +295,15 @@ class MainWindow(QMainWindow):
 
         header = QHBoxLayout()
         heading = QVBoxLayout()
-        title = QLabel("ASTRO  /  A50 CONTROL CENTER")
+        title = QLabel("LOGITECH  /  ASTRO DEVICE CENTER")
         title.setObjectName("title")
-        subtitle = QLabel("HEADSET CONFIGURATION  •  NOBARA LINUX")
+        subtitle = QLabel("MICE  •  KEYBOARDS  •  HEADSETS  •  NOBARA LINUX")
         subtitle.setObjectName("muted")
         heading.addWidget(title)
         heading.addWidget(subtitle)
         header.addLayout(heading)
         header.addStretch()
-        self.scan_btn = QPushButton("Scan for headsets")
+        self.scan_btn = QPushButton("Scan for devices")
         self.scan_btn.clicked.connect(self.scan)
         header.addWidget(self.scan_btn)
         layout.addLayout(header)
@@ -311,7 +312,8 @@ class MainWindow(QMainWindow):
         self.tabs.setTabPosition(QTabWidget.TabPosition.West)
         self.tabs.setDocumentMode(True)
         layout.addWidget(self.tabs, 1)
-        self.tabs.addTab(self.build_devices_tab(), "Device detection")
+        self.tabs.addTab(self.build_devices_tab(), "All devices")
+        self.tabs.addTab(self.build_logitech_tab(), "Logitech controls")
         self.tabs.addTab(self.build_eq_tab(), "Parametric EQ")
         self.tabs.addTab(self.build_balance_tab(), "Game/Voice balance")
 
@@ -332,9 +334,9 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(page)
         top = QFrame(); top.setObjectName("panel")
         top_l = QVBoxLayout(top)
-        self.status = QLabel("Looking for connected ASTRO devices…")
+        self.status = QLabel("Looking for connected Logitech and ASTRO devices…")
         self.status.setStyleSheet("font-size:16px;font-weight:600;")
-        self.status_detail = QLabel("USB detection is read-only in this build.")
+        self.status_detail = QLabel("USB detection is read-only. Supported controls are listed by device.")
         self.status_detail.setObjectName("muted")
         top_l.addWidget(self.status)
         top_l.addWidget(self.status_detail)
@@ -342,14 +344,195 @@ class MainWindow(QMainWindow):
 
         panel = QFrame(); panel.setObjectName("panel")
         pl = QVBoxLayout(panel)
-        pl.addWidget(QLabel("DETECTED DEVICES"))
+        pl.addWidget(QLabel("CONNECTED USB DEVICES"))
         self.devices = QListWidget()
         pl.addWidget(self.devices)
         layout.addWidget(panel, 1)
-        note = QLabel("Hardware controls will be enabled model-by-model after USB protocol testing.")
+        note = QLabel("Mouse controls use libratbag when the mouse is supported. Other Logitech settings are handled through Solaar when available.")
         note.setObjectName("muted")
         layout.addWidget(note)
         return page
+
+    def build_logitech_tab(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        intro = QLabel("LOGITECH DEVICE CONTROLS")
+        intro.setStyleSheet("font-size:18px;font-weight:700;color:#21d4fd;")
+        layout.addWidget(intro)
+        explainer = QLabel(
+            "Supported gaming mice expose DPI and button remapping through libratbag. "
+            "Logitech keyboards and other HID++ devices can be opened in Solaar, which "
+            "shows the settings supported by each exact model."
+        )
+        explainer.setWordWrap(True)
+        explainer.setObjectName("muted")
+        layout.addWidget(explainer)
+
+        mouse_panel = QFrame(); mouse_panel.setObjectName("panel")
+        mouse_box = QVBoxLayout(mouse_panel)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("SUPPORTED MOUSE"))
+        self.logitech_mouse_combo = QComboBox()
+        self.logitech_mouse_combo.currentIndexChanged.connect(self.load_logitech_mouse)
+        row.addWidget(self.logitech_mouse_combo, 1)
+        refresh = QPushButton("Refresh mice")
+        refresh.clicked.connect(self.scan_logitech_mice)
+        row.addWidget(refresh)
+        mouse_box.addLayout(row)
+
+        dpi_row = QHBoxLayout()
+        dpi_row.addWidget(QLabel("DPI"))
+        self.logitech_dpi_combo = QComboBox()
+        dpi_row.addWidget(self.logitech_dpi_combo)
+        apply_dpi = QPushButton("Apply DPI")
+        apply_dpi.setObjectName("primary")
+        apply_dpi.clicked.connect(self.apply_logitech_dpi)
+        dpi_row.addWidget(apply_dpi)
+        self.logitech_mouse_status = QLabel("Select a supported mouse.")
+        self.logitech_mouse_status.setObjectName("muted")
+        dpi_row.addWidget(self.logitech_mouse_status, 1)
+        mouse_box.addLayout(dpi_row)
+
+        mouse_box.addWidget(QLabel("BUTTON MAPPING"))
+        self.logitech_button_rows = QVBoxLayout()
+        mouse_box.addLayout(self.logitech_button_rows)
+        apply_buttons = QPushButton("Apply button mappings")
+        apply_buttons.clicked.connect(self.apply_logitech_buttons)
+        mouse_box.addWidget(apply_buttons, alignment=Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(mouse_panel, 1)
+
+        other_panel = QFrame(); other_panel.setObjectName("panel")
+        other_box = QHBoxLayout(other_panel)
+        other_text = QLabel(
+            "Keyboard keys, receiver settings, and model specific options are exposed by Solaar. "
+            "A50 controls stay in the EQ and Game/Chat tabs."
+        )
+        other_text.setWordWrap(True)
+        other_box.addWidget(other_text, 1)
+        self.solaar_btn = QPushButton("Open Solaar device settings")
+        self.solaar_btn.clicked.connect(self.open_solaar)
+        other_box.addWidget(self.solaar_btn)
+        layout.addWidget(other_panel)
+        self.scan_logitech_mice()
+        return page
+
+    def current_logitech_mouse(self):
+        return self.logitech_mouse_combo.currentData()
+
+    def clear_logitech_button_rows(self):
+        while self.logitech_button_rows.count():
+            item = self.logitech_button_rows.takeAt(0)
+            widget = item.widget()
+            if widget:
+                widget.deleteLater()
+
+    def scan_logitech_mice(self):
+        current = self.current_logitech_mouse() if hasattr(self, "logitech_mouse_combo") else None
+        scan_error = None
+        self.logitech_mouse_combo.blockSignals(True)
+        self.logitech_mouse_combo.clear()
+        try:
+            mice = logitech_backend.list_mice()
+            for mouse in mice:
+                self.logitech_mouse_combo.addItem(mouse["name"], mouse["device"])
+            if current:
+                index = self.logitech_mouse_combo.findData(current)
+                if index >= 0:
+                    self.logitech_mouse_combo.setCurrentIndex(index)
+        except Exception as exc:
+            scan_error = str(exc)
+        self.logitech_mouse_combo.blockSignals(False)
+        self.solaar_btn.setEnabled(bool(logitech_backend.solaar_path()))
+        if not self.logitech_mouse_combo.count():
+            self.logitech_mouse_status.setText(scan_error or
+                "No libratbag mouse found. Install libratbag-tools and start ratbagd; "
+                "unsupported mice will not appear here.")
+            self.clear_logitech_button_rows()
+        else:
+            self.load_logitech_mouse()
+
+    def load_logitech_mouse(self, *_):
+        device = self.current_logitech_mouse()
+        self.clear_logitech_button_rows()
+        self.logitech_dpi_combo.clear()
+        if not device:
+            return
+        try:
+            values = logitech_backend.dpi_values(device)
+            for value in values:
+                self.logitech_dpi_combo.addItem(str(value), value)
+            current = logitech_backend.current_dpi(device)
+            index = self.logitech_dpi_combo.findData(current)
+            if index < 0:
+                self.logitech_dpi_combo.addItem(str(current), current)
+                index = self.logitech_dpi_combo.count() - 1
+            self.logitech_dpi_combo.setCurrentIndex(index)
+
+            count = logitech_backend.button_count(device)
+            for button in range(count):
+                row = QHBoxLayout()
+                row.addWidget(QLabel(f"Button {button + 1}"))
+                current_action = logitech_backend.button_action(device, button)
+                choice = QComboBox()
+                choice.addItem(f"Keep current — {current_action}", -1)
+                for target in range(count):
+                    choice.addItem(f"Mouse button {target + 1}", target)
+                match = re.search(r"(?:button|Button)\s+(\d+)", current_action)
+                if match:
+                    target_index = choice.findData(int(match.group(1)) - 1)
+                    if target_index >= 0:
+                        choice.setCurrentIndex(target_index)
+                row.addWidget(choice, 1)
+                container = QWidget()
+                container.setLayout(row)
+                self.logitech_button_rows.addWidget(container)
+                container.source_button = button
+                container.button_choice = choice
+            self.logitech_mouse_status.setText(f"Connected through ratbagd • Current DPI: {current}")
+        except Exception as exc:
+            self.logitech_mouse_status.setText(str(exc))
+
+    def apply_logitech_dpi(self):
+        device = self.current_logitech_mouse()
+        value = self.logitech_dpi_combo.currentData()
+        if not device or value is None:
+            return
+        try:
+            actual = logitech_backend.set_dpi(device, value)
+            self.logitech_mouse_status.setText(f"DPI applied and read back: {actual}")
+        except Exception as exc:
+            self.logitech_mouse_status.setText(f"Could not apply DPI: {exc}")
+
+    def apply_logitech_buttons(self):
+        device = self.current_logitech_mouse()
+        if not device:
+            return
+        try:
+            changed = 0
+            for index in range(self.logitech_button_rows.count()):
+                container = self.logitech_button_rows.itemAt(index).widget()
+                source = container.source_button
+                choice = container.button_choice
+                target = choice.currentData()
+                if target is not None and target >= 0 and target != source:
+                    logitech_backend.map_button_to_button(device, source, target)
+                    changed += 1
+            self.logitech_mouse_status.setText(
+                f"Applied {changed} button mapping(s). Restart the scan to read back every mapping."
+            )
+        except Exception as exc:
+            self.logitech_mouse_status.setText(f"Could not apply button mapping: {exc}")
+
+    def open_solaar(self):
+        binary = logitech_backend.solaar_path()
+        if not binary:
+            self.logitech_mouse_status.setText(
+                "Solaar is not installed. Install it from your Nobara/Fedora software source to manage supported keyboards and receivers."
+            )
+            return
+        from PyQt6.QtCore import QProcess
+        if not QProcess.startDetached(binary, ["--window=show"]):
+            self.logitech_mouse_status.setText("Could not start Solaar.")
 
     def build_eq_tab(self):
         page = QWidget(); layout = QVBoxLayout(page)
@@ -703,20 +886,28 @@ class MainWindow(QMainWindow):
         try:
             found = discover()
         except Exception as exc:
-            self.status.setText("USB scan could not complete")
+            self.status.setText("Device scan could not complete")
             self.status_detail.setText(str(exc))
             return
-        if not found:
-            self.status.setText("No supported ASTRO device detected")
-            self.status_detail.setText("Connect the headset base station by USB, then scan again.")
-            self.devices.addItem("No ASTRO A50 base station found.")
+        try:
+            ratbag_mice = logitech_backend.list_mice()
+        except Exception:
+            ratbag_mice = []
+        if hasattr(self, "logitech_mouse_combo"):
+            self.scan_logitech_mice()
+        if not found and not ratbag_mice:
+            self.status.setText("No Logitech or ASTRO USB device detected")
+            self.status_detail.setText("Connect a device by USB or receiver, then scan again.")
+            self.devices.addItem("No Logitech or ASTRO USB devices found.")
             return
-        self.status.setText(f"Found {len(found)} ASTRO / Logitech device(s)")
-        self.status_detail.setText("Known models are identified by USB vendor and product ID.")
+        self.status.setText(f"Found {len(found) + len(ratbag_mice)} Logitech / ASTRO device record(s)")
+        self.status_detail.setText("Known A50 models use USB IDs; mouse control support comes from ratbagd.")
         for d in found:
             item = QListWidgetItem(f"{d.name}\nUSB {d.usb_id}  •  {d.detail}")
             item.setToolTip(f"Manufacturer: {d.manufacturer}\nProduct: {d.product}")
             self.devices.addItem(item)
+        for mouse in ratbag_mice:
+            self.devices.addItem(f"{mouse['name']}\nMouse controls available • libratbag")
 
 def main():
     app = QApplication(sys.argv)

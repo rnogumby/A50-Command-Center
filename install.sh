@@ -17,8 +17,8 @@ chmod +x "$BIN_DIR/a50-command-center"
 cat > "$DESKTOP_DIR/a50-command-center.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=A50 Command Center
-Comment=ASTRO A50 Gen 4 control center
+Name=Logitech + ASTRO Device Center
+Comment=Logitech peripherals and ASTRO A50 control center
 Exec=$BIN_DIR/a50-command-center
 Icon=$APP_DIR/assets/a50-command-center.svg
 Terminal=false

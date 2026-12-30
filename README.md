@@ -1,6 +1,16 @@
-# A50 Command Center — v1.8
+# Logitech + ASTRO Device Center — v1.9
 
-A native PyQt6 desktop application for Nobara Linux and Linux desktops. The v0.9 interface uses a dark Astro-inspired control-center layout, a left navigation rail, and a live five-band EQ response display.
+A native PyQt6 desktop application for Nobara Linux and Linux desktops. It brings supported Logitech mouse controls and ASTRO A50 headset controls into one dark control-center interface.
+
+## Logitech device controls
+
+- The **All devices** page lists ASTRO USB devices and Logitech USB devices identified by their descriptors.
+- The **Logitech controls** page exposes DPI read/write and mouse-button-to-button remapping for mice supported by `libratbag` / `ratbagd`.
+- The Logitech G502 HERO is in libratbag's supported-device list, so it is the first target for this control path. Other Logitech gaming mice appear when the installed libratbag device database supports them.
+- The same page can open Solaar for Logitech keyboards, receivers, and other models whose settings Solaar supports.
+- Controls depend on the exact model and Linux backend support. Detection does not imply that every feature can be changed. This app does not send guessed USB or HID++ commands.
+
+The mouse page needs `ratbagctl` and a running `ratbagd`. The Solaar button needs the `solaar` application. These are optional system tools and are not installed into the app's private Python environment by `install.sh`.
 
 ## Onboard EQ presets
 

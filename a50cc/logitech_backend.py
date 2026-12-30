@@ -79,7 +79,8 @@ def dpi_stages(device):
         if row:
             stages.append({"index": int(row.group(1)), "dpi": int(row.group(2)),
                            "active": "active" in row.group(3).lower(),
-                           "default": "default" in row.group(3).lower()})
+                           "default": "default" in row.group(3).lower(),
+                           "disabled": "disabled" in row.group(3).lower()})
     if not stages:
         raise LogitechBackendError("The active profile did not report any DPI stages.")
     return profile, stages
@@ -94,7 +95,10 @@ def set_dpi_stages(device, values):
         dpi = int(dpi)
         if allowed and dpi not in allowed:
             raise LogitechBackendError(f"{dpi} DPI is not supported by this mouse.")
-        _device(device, "profile", str(profile), "resolution", str(stage["index"]), "dpi", "set", str(dpi))
+        resolution_args = ("profile", str(profile), "resolution", str(stage["index"]))
+        if stage.get("disabled"):
+            _device(device, *resolution_args, "enabled", "set")
+        _device(device, *resolution_args, "dpi", "set", str(dpi))
     return dpi_stages(device)[1]
 
 

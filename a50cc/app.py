@@ -471,9 +471,9 @@ class MainWindow(QMainWindow):
                 self._dpi_spins.append(spin); self.dpi_stage_editors.addWidget(spin)
             count = logitech_backend.button_count(device)
             self.dpi_cycle_button.addItem("Choose a button…", -1)
-            for button in range(count):
+            for button in range(1, count):
                 self.dpi_cycle_button.addItem(f"Button {button + 1}", button)
-                if "resolution-cycle-up" in logitech_backend.button_action(device, button).lower(): self.dpi_cycle_button.setCurrentIndex(button + 1)
+                if "resolution-cycle-up" in logitech_backend.button_action(device, button).lower(): self.dpi_cycle_button.setCurrentIndex(button)
             self.logitech_mouse_status.setText(f"Loaded {len(stages)} DPI stages for {self.logitech_mouse_combo.currentText()} • click a dot to edit its value.")
         except Exception as exc:
             self.dpi_stage_line.set_stages([]); self.logitech_mouse_status.setText(str(exc))

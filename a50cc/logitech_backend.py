@@ -101,8 +101,8 @@ def set_dpi_stages(device, values):
 def bind_resolution_cycle(device, button):
     count = button_count(device)
     button = int(button)
-    if not 0 <= button < count:
-        raise LogitechBackendError("That mouse button is outside the supported range.")
+    if not 1 <= button < count:
+        raise LogitechBackendError("Choose a button other than Button 1 (left click) for DPI cycling.")
     _device(device, "button", str(button), "action", "set", "special", "resolution-cycle-up")
     return button_action(device, button)
 

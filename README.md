@@ -5,10 +5,10 @@ A native PyQt6 desktop application for Nobara Linux and Linux desktops. It bring
 ## Logitech device controls
 
 - The **All devices** page lists ASTRO USB devices and Logitech USB devices identified by their descriptors.
-- The **Logitech controls** page exposes DPI read/write and mouse-button-to-button remapping for mice supported by `libratbag` / `ratbagd`.
+- The **Logitech controls** page configures multiple DPI stages in the active mouse profile and can assign a button to cycle through them. These controls work for Logitech G mice that the installed `libratbag` / `ratbagd` version supports.
 - The Logitech G502 HERO is in libratbag's supported-device list, so it is the first target for this control path. Other Logitech gaming mice appear when the installed libratbag device database supports them.
 - The same page can open Solaar for Logitech keyboards, receivers, and other models whose settings Solaar supports.
-- Controls depend on the exact model and Linux backend support. Detection does not imply that every feature can be changed. This app does not send guessed USB or HID++ commands.
+- Logitech G model coverage depends on the installed libratbag device database and each mouse's reported capabilities; not every G-series model is guaranteed. Detection does not imply every feature can be changed. The app does not send guessed USB or HID++ commands.
 
 The mouse page needs `ratbagctl` and `ratbagd`. On Nobara or Fedora, install both with `sudo dnf install libratbag-ratbagd`; the daemon is started by D-Bus when needed. Then restart the app and select **Refresh mice**. On other distributions, install the equivalent libratbag package. The Solaar button needs the `solaar` application. These system tools are separate from the app's private Python environment.
 

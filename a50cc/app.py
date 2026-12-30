@@ -64,205 +64,103 @@ def load_eq():
     return [dict(x) for x in DEFAULTS]
 
 
-class EQCurveWidget(QWidget):
-    """Five-band logarithmic EQ graph. The five control points are fixed in count."""
+class EQSliderPanel(QWidget):
+    """Five vertical gain sliders with editable band frequencies."""
     pointsChanged = pyqtSignal()
     selectionChanged = pyqtSignal(int)
-    COLORS = ["#c084fc", "#f472b6", "#fb923c", "#60a5fa", "#a3e635", "#67e8f9"]
 
     def __init__(self, points):
         super().__init__()
-        self.points = [dict(x) for x in points]
+        self.points = [dict(point) for point in points]
         self.selected = 0 if self.points else -1
-        self.dragging = False
-        self.setMinimumHeight(330)
-        self.setMouseTracking(True)
+        self.sliders = []
+        self.frequency_labels = []
+        self.value_labels = []
+        self.setMinimumHeight(300)
 
-    def plot_rect(self):
-        return self.rect().adjusted(58, 18, -22, -42)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(24, 12, 24, 12)
+        layout.setSpacing(18)
+        for index, point in enumerate(self.points):
+            band = QWidget(self)
+            column = QVBoxLayout(band)
+            column.setContentsMargins(8, 4, 8, 4)
+            column.setSpacing(6)
 
-    def hz_to_x(self, hz, r):
-        import math
-        return r.left() + (math.log10(max(20, min(20000, hz)) / 20) / 3.0) * r.width()
+            title = QLabel(f"BAND {index + 1}")
+            title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            title.setStyleSheet("font-weight:700;color:#edf4ff;")
+            frequency = QLabel(self._format_hz(point["hz"]))
+            frequency.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            frequency.setObjectName("muted")
+            value = QLabel(f"{float(point['gain']):+.1f} dB")
+            value.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            value.setStyleSheet("font-weight:700;color:#42d9f5;")
 
-    def x_to_hz(self, x, r):
-        import math
-        t = max(0.0, min(1.0, (x-r.left()) / max(1, r.width())))
-        return int(round(20 * (1000 ** t)))
+            slider = QSlider(Qt.Orientation.Vertical)
+            slider.setRange(-20, 20)
+            slider.setSingleStep(1)
+            slider.setPageStep(3)
+            slider.setTickPosition(QSlider.TickPosition.TicksBothSides)
+            slider.setTickInterval(5)
+            slider.setMinimumHeight(190)
+            slider.setValue(int(round(float(point["gain"]))))
+            slider.valueChanged.connect(
+                lambda gain, band_index=index: self._gain_changed(band_index, gain)
+            )
+            slider.sliderPressed.connect(
+                lambda band_index=index: self._select_band(band_index)
+            )
 
-    def gain_to_y(self, gain, r):
-        return r.center().y() - (max(-20, min(20, gain)) / 20.0) * (r.height()/2)
+            column.addWidget(title)
+            column.addWidget(frequency)
+            column.addWidget(value)
+            column.addWidget(slider, 1, Qt.AlignmentFlag.AlignHCenter)
+            layout.addWidget(band, 1)
+            self.sliders.append(slider)
+            self.frequency_labels.append(frequency)
+            self.value_labels.append(value)
 
-    def y_to_gain(self, y, r):
-        return round(max(-20.0, min(20.0, (r.center().y()-y) / max(1, r.height()/2) * 20)), 1)
+    @staticmethod
+    def _format_hz(hz):
+        hz = int(hz)
+        return f"{hz / 1000:g} kHz" if hz >= 1000 else f"{hz} Hz"
+
+    def _select_band(self, index):
+        if self.selected != index:
+            self.selected = index
+            self.selectionChanged.emit(index)
+
+    def _gain_changed(self, index, gain):
+        self._select_band(index)
+        self.points[index]["gain"] = float(gain)
+        self.value_labels[index].setText(f"{gain:+d} dB")
+        self.pointsChanged.emit()
+
+    def refresh(self):
+        for index, point in enumerate(self.points):
+            self.frequency_labels[index].setText(self._format_hz(point["hz"]))
+            self.value_labels[index].setText(f"{float(point['gain']):+.1f} dB")
+            slider = self.sliders[index]
+            slider.blockSignals(True)
+            slider.setValue(int(round(float(point["gain"]))))
+            slider.blockSignals(False)
 
     def set_selected_value(self, key, value):
-        if self.selected < 0 or self.selected >= 5:
+        if self.selected < 0 or self.selected >= len(self.points):
             return
         if key == "hz":
-            # Keep the five frequency points ordered and distinct.
             ordered = sorted(self.points, key=lambda point: point["hz"])
             current = self.points[self.selected]
             position = ordered.index(current)
-            low = 20 if position == 0 else ordered[position-1]["hz"] + 10
-            high = 20000 if position == 4 else ordered[position+1]["hz"] - 10
+            low = 20 if position == 0 else ordered[position - 1]["hz"] + 10
+            high = 20000 if position == len(ordered) - 1 else ordered[position + 1]["hz"] - 10
             value = max(low, min(high, int(value)))
         else:
             value = max(-20.0, min(20.0, float(value)))
         self.points[self.selected][key] = value
-        self.pointsChanged.emit(); self.update()
-
-    def paintEvent(self, event):
-        import math
-        p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.fillRect(self.rect(), QColor("#0b1420"))
-        r = self.plot_rect()
-        p.setPen(QPen(QColor("#203247"), 1))
-        for db in (-20, -10, 0, 10, 20):
-            y = self.gain_to_y(db, r); p.drawLine(int(r.left()), int(y), int(r.right()), int(y))
-            p.setPen(QColor("#a7b4c8")); p.drawText(4, int(y+4), f"{db:+d} dB" if db else "0 dB"); p.setPen(QPen(QColor("#203247"), 1))
-        ticks = [20,50,100,200,500,1000,2000,5000,10000,20000]
-        for hz in ticks:
-            x = self.hz_to_x(hz, r); p.drawLine(int(x), int(r.top()), int(x), int(r.bottom()))
-            label = f"{hz//1000}k" if hz >= 1000 else str(hz)
-            p.setPen(QColor("#91a2b8")); p.drawText(int(x-20), int(r.bottom()+20), 40, 18, Qt.AlignmentFlag.AlignHCenter, label); p.setPen(QPen(QColor("#203247"), 1))
-        # Smooth monotone cubic interpolation: the response remains curved,
-        # while every control point is an exact point on the drawn line.
-        # X is already logarithmic because hz_to_x() uses log10 frequency.
-        ordered = sorted((pt for pt in self.points
-                          if isinstance(pt, dict) and "hz" in pt and "gain" in pt),
-                         key=lambda pt: float(pt["hz"]))
-        path = QPainterPath()
-        if ordered:
-            coords = [(self.hz_to_x(pt["hz"], r),
-                       self.gain_to_y(pt["gain"], r)) for pt in ordered]
-            # Merge duplicate/near-identical x positions to avoid zero-width
-            # spline segments. Keep the last point at that frequency.
-            clean = []
-            for xy in coords:
-                if clean and xy[0] - clean[-1][0] < 0.5:
-                    clean[-1] = xy
-                else:
-                    clean.append(xy)
-            coords = clean
-            if len(coords) == 1:
-                x0, y0 = coords[0]
-                path.moveTo(r.left(), y0)
-                path.lineTo(x0, y0)
-                path.lineTo(r.right(), y0)
-            else:
-                xs = [v[0] for v in coords]
-                ys = [v[1] for v in coords]
-                hs = [xs[i+1] - xs[i] for i in range(len(xs)-1)]
-                ds = [(ys[i+1] - ys[i]) / hs[i] for i in range(len(hs))]
-                slopes = [0.0] * len(xs)
-                # Shape-preserving PCHIP tangents prevent overshoot near peaks.
-                if len(xs) == 2:
-                    slopes[0] = slopes[1] = ds[0]
-                else:
-                    for i in range(1, len(xs)-1):
-                        if ds[i-1] * ds[i] <= 0:
-                            slopes[i] = 0.0
-                        else:
-                            w1 = 2*hs[i] + hs[i-1]
-                            w2 = hs[i] + 2*hs[i-1]
-                            slopes[i] = (w1+w2) / (w1/ds[i-1] + w2/ds[i])
-                    denom0 = hs[0] + hs[1]
-                    slopes[0] = ((2*hs[0]+hs[1])*ds[0] - hs[0]*ds[1]) / denom0 if denom0 > 1e-9 else 0.0
-                    if slopes[0]*ds[0] <= 0:
-                        slopes[0] = 0.0
-                    elif abs(slopes[0]) > 3*abs(ds[0]):
-                        slopes[0] = 3*ds[0]
-                    denom1 = hs[-1] + hs[-2]
-                    slopes[-1] = ((2*hs[-1]+hs[-2])*ds[-1] - hs[-1]*ds[-2]) / denom1 if denom1 > 1e-9 else 0.0
-                    if slopes[-1]*ds[-1] <= 0:
-                        slopes[-1] = 0.0
-                    elif abs(slopes[-1]) > 3*abs(ds[-1]):
-                        slopes[-1] = 3*ds[-1]
-                path.moveTo(r.left(), ys[0])
-                path.lineTo(xs[0], ys[0])
-                for i, h in enumerate(hs):
-                    x0, y0 = xs[i], ys[i]
-                    x1, y1 = xs[i+1], ys[i+1]
-                    path.cubicTo(x0+h/3, y0+slopes[i]*h/3,
-                                 x1-h/3, y1-slopes[i+1]*h/3, x1, y1)
-                path.lineTo(r.right(), ys[-1])
-        p.setPen(QPen(QColor("#42d9f5"), 2.8)); p.drawPath(path)
-        for i, pt in enumerate(self.points):
-            x = self.hz_to_x(pt["hz"], r); y = self.gain_to_y(pt["gain"], r)
-            col = QColor(self.COLORS[i % len(self.COLORS)])
-            p.setBrush(col); p.setPen(QPen(QColor("#ffffff"), 2 if i == self.selected else 1))
-            rad = 7 if i == self.selected else 5.5
-            p.drawEllipse(QRectF(x-rad, y-rad, rad*2, rad*2))
-            if i == self.selected:
-                p.setPen(QColor("#f1f6ff")); p.drawText(int(x-55), int(y-18), 115, 16, Qt.AlignmentFlag.AlignHCenter, f"{pt['hz']} Hz  {pt['gain']:+.1f} dB")
-        p.setPen(QColor("#91a2b8")); p.drawText(62, self.height()-8, "FIVE-BAND EQ    •    DRAG A DOT TO EDIT FREQUENCY AND GAIN")
-
-    def _nearest(self, pos):
-        r = self.plot_rect(); best = (None, 1e9)
-        for i, pt in enumerate(self.points):
-            x = self.hz_to_x(pt["hz"], r); y = self.gain_to_y(pt["gain"], r)
-            d = (x-pos.x())**2 + (y-pos.y())**2
-            if d < best[1]: best = (i, d)
-        return best[0] if best[1] <= 22**2 else None
-
-    def _log_graph_error(self):
-        """Log callback failures instead of letting PyQt abort the whole app."""
-        try:
-            CONFIG.mkdir(parents=True, exist_ok=True)
-            with (CONFIG / "graph-errors.log").open("a", encoding="utf-8") as log:
-                traceback.print_exc(file=log)
-                log.write("\n--- graph event failed ---\n")
-        except Exception:
-            traceback.print_exc()
-
-    def mousePressEvent(self, event):
-        try:
-            if event.button() == Qt.MouseButton.LeftButton:
-                idx = self._nearest(event.position())
-                if idx is not None:
-                    self.selected = idx
-                    self.selectionChanged.emit(idx)
-                    self.dragging = True
-                    self.update()
-                # Clicking empty graph space does nothing: there are always
-                # exactly five bands, and users edit them by dragging dots.
-                event.accept()
-                return
-            event.accept()
-        except Exception:
-            self.dragging = False
-            self._log_graph_error()
-            event.accept()
-
-    def mouseMoveEvent(self, event):
-        try:
-            if self.dragging and 0 <= self.selected < len(self.points):
-                r = self.plot_rect()
-                pos = event.position()
-                ordered = sorted(self.points, key=lambda point: point["hz"])
-                current = self.points[self.selected]
-                position = ordered.index(current)
-                low = 20 if position == 0 else ordered[position-1]["hz"] + 10
-                high = 20000 if position == 4 else ordered[position+1]["hz"] - 10
-                hz = max(low, min(high, self.x_to_hz(pos.x(), r)))
-                self.points[self.selected] = {
-                    "hz": hz,
-                    "gain": self.y_to_gain(pos.y(), r),
-                }
-                self.pointsChanged.emit()
-                self.update()
-            event.accept()
-        except Exception:
-            self.dragging = False
-            self._log_graph_error()
-            event.accept()
-
-    def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.dragging = False
-        event.accept()
-
+        self.refresh()
+        self.pointsChanged.emit()
 
 
 class DpiStageLine(QWidget):
@@ -409,7 +307,7 @@ class MainWindow(QMainWindow):
         intro = QLabel("PARAMETRIC EQ  /  CUSTOM CURVE")
         intro.setStyleSheet("font-size:18px;font-weight:700;color:#21d4fd;")
         layout.addWidget(intro)
-        explainer = QLabel("Click the graph to add a band • drag a dot to change frequency and gain • right-click a dot to remove it")
+        explainer = QLabel("Use the five vertical sliders to adjust band gain. Select a slider to fine-tune its frequency and gain below.")
         explainer.setWordWrap(True); explainer.setObjectName("muted"); layout.addWidget(explainer)
 
         device_row = QHBoxLayout(); device_row.addWidget(QLabel("ONBOARD HEADSET PRESET"))
@@ -429,7 +327,7 @@ class MainWindow(QMainWindow):
 
         graph_panel = QFrame(); graph_panel.setObjectName("panel"); graph_layout = QVBoxLayout(graph_panel)
         graph_layout.setContentsMargins(10, 10, 10, 8)
-        self.eq_graph = EQCurveWidget(load_eq()); self.eq_graph.pointsChanged.connect(self.sync_point_fields)
+        self.eq_graph = EQSliderPanel(load_eq()); self.eq_graph.pointsChanged.connect(self.sync_point_fields)
         self.eq_save_timer = QTimer(self)
         self.eq_save_timer.setSingleShot(True)
         self.eq_save_timer.setInterval(400)
@@ -439,7 +337,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(graph_panel, 1)
 
         editor = QFrame(); editor.setObjectName("panel"); row = QHBoxLayout(editor)
-        row.addWidget(QLabel("BAND 1–5 • SELECT A DOT"))
+        row.addWidget(QLabel("SELECTED BAND • FINE TUNE"))
         self.point_hz = QSpinBox(); self.point_hz.setRange(20,20000); self.point_hz.setSuffix(" Hz"); self.point_hz.setValue(1000); row.addWidget(self.point_hz)
         self.point_gain = QDoubleSpinBox(); self.point_gain.setRange(-20,20); self.point_gain.setDecimals(1); self.point_gain.setSingleStep(.5); self.point_gain.setSuffix(" dB"); row.addWidget(self.point_gain)
         self.point_hz.valueChanged.connect(lambda v: self.eq_graph.set_selected_value("hz",v))
@@ -450,7 +348,7 @@ class MainWindow(QMainWindow):
         self.save_headset_btn = QPushButton("SAVE FIVE BANDS TO HEADSET"); self.save_headset_btn.setObjectName("primary"); self.save_headset_btn.setEnabled(False); self.save_headset_btn.clicked.connect(self.save_to_headset); buttons.addWidget(self.save_headset_btn)
         save = QPushButton("SAVE LOCAL PROFILE"); save.setToolTip("EQ changes save automatically; click to save immediately."); save.clicked.connect(self.save_eq); buttons.addWidget(save)
         reset = QPushButton("RESET CURVE"); reset.clicked.connect(self.reset_eq); buttons.addWidget(reset); buttons.addStretch(); layout.addLayout(buttons)
-        warning = QLabel("This graph has exactly five EQ bands. Drag each dot to adjust its frequency and gain. Local profiles save all five bands; the A50 Gen 4 headset stores five gain values. Frequency positions are not currently programmable through the verified headset interface.")
+        warning = QLabel("Use the five sliders to adjust the gain of each EQ band. Local profiles save the band frequencies and gains; the A50 Gen 4 stores five gain values. Frequency positions are not programmable through the verified headset interface.")
         warning.setWordWrap(True); warning.setStyleSheet("color:#ffcf70;font-weight:600;"); layout.addWidget(warning)
         self.load_selected_fields(self.eq_graph.selected)
         return page
@@ -469,7 +367,7 @@ class MainWindow(QMainWindow):
             point["gain"] = max(-20.0, min(20.0, float(gain)))
         self.eq_graph.points = ordered
         self.eq_graph.selected = max(0, min(4, self.eq_graph.selected))
-        self.eq_graph.update()
+        self.eq_graph.refresh()
         self.load_selected_fields(self.eq_graph.selected)
 
     def sync_point_fields(self):

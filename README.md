@@ -1,16 +1,13 @@
-# Logitech + ASTRO Device Center — v1.10
+# ASTRO A50 Audio Center — v1.11
 
-A native PyQt6 desktop application for Nobara Linux and Linux desktops. It brings supported Logitech mouse controls and ASTRO A50 headset controls into one dark control-center interface.
+A native PyQt6 desktop application for Nobara Linux and Linux desktops, focused on ASTRO A50 headset audio.
 
-## Logitech device controls
+## Audio controls
 
-- The **All devices** page lists ASTRO USB devices and Logitech USB devices identified by their descriptors.
-- The **Logitech controls** page configures multiple DPI stages in the active mouse profile and can assign a button to cycle through them. These controls work for Logitech G mice that the installed `libratbag` / `ratbagd` version supports.
-- The Logitech G502 HERO is in libratbag's supported-device list, so it is the first target for this control path. Other Logitech gaming mice appear when the installed libratbag device database supports them.
-- The same page can open Solaar for Logitech keyboards, receivers, and other models whose settings Solaar supports.
-- Logitech G model coverage depends on the installed libratbag device database and each mouse's reported capabilities; not every G-series model is guaranteed. Detection does not imply every feature can be changed. The app does not send guessed USB or HID++ commands.
-
-The mouse page needs `ratbagctl` and `ratbagd`. On Nobara or Fedora, install both with `sudo dnf install libratbag-ratbagd`; the daemon is started by D-Bus when needed. Then restart the app and select **Refresh mice**. On other distributions, install the equivalent libratbag package. The Solaar button needs the `solaar` application. These system tools are separate from the app's private Python environment.
+- Read, switch, and save the three onboard A50 Gen 4 EQ presets.
+- Edit the five headset EQ gains and save them to the selected preset.
+- Adjust and monitor the live Game / Chat balance.
+- Show guidance for the A50 Gen 4 physical Dolby control.
 
 ## Onboard EQ presets
 

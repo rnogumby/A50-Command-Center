@@ -17,8 +17,8 @@ chmod +x "$BIN_DIR/a50-command-center"
 cat > "$DESKTOP_DIR/a50-command-center.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Logitech + ASTRO Device Center
-Comment=Logitech peripherals and ASTRO A50 control center
+Name=ASTRO A50 Audio Center
+Comment=ASTRO A50 headset audio control center
 Exec=$BIN_DIR/a50-command-center
 Icon=$APP_DIR/assets/a50-command-center.svg
 Terminal=false
@@ -31,6 +31,3 @@ echo "Installed. Launch from the KDE application menu or run:"
 echo "  $BIN_DIR/a50-command-center"
 echo
 echo "No system-wide driver or udev rule was changed."
-if ! command -v ratbagctl >/dev/null 2>&1; then
-  echo "For Logitech mouse DPI/buttons on Nobara or Fedora, install: sudo dnf install libratbag-ratbagd"
-fi

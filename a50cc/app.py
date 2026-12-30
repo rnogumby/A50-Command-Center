@@ -1,6 +1,6 @@
-import sys, json, traceback, re
+import sys, json, traceback
 from pathlib import Path
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal, QRunnable, QObject, QThreadPool
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
@@ -11,7 +11,6 @@ from PyQt6.QtGui import QPainter, QPen, QColor, QPainterPath
 from PyQt6.QtCore import QRectF
 from .devices import discover
 from . import astro_backend
-from . import logitech_backend
 
 ACCENT = "#a78bfa"
 CYAN = "#42d9f5"
@@ -29,27 +28,6 @@ DEFAULTS = [
     {"hz": 4000, "gain": 0.0},
     {"hz": 12000, "gain": 0.0},
 ]
-
-
-class BackgroundSignals(QObject):
-    done = pyqtSignal(int, object, object)
-
-
-class BackgroundTask(QRunnable):
-    def __init__(self, task_id, function):
-        super().__init__()
-        self.task_id = task_id
-        self.function = function
-        self.signals = BackgroundSignals()
-
-    def run(self):
-        try:
-            result = self.function()
-            error = None
-        except Exception as exc:
-            result, error = None, str(exc)
-        self.signals.done.emit(self.task_id, result, error)
-
 
 
 def load_eq():
@@ -335,13 +313,10 @@ class DpiStageLine(QWidget):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Logitech + ASTRO Command Center")
+        self.setWindowTitle("ASTRO A50 Audio Center")
         self.resize(960, 680)
         self.setMinimumSize(760, 560)
         self._last_hardware_balance = None
-        self._background_tasks = {}
-        self._background_callbacks = {}
-        self._background_task_id = 0
         self.setStyleSheet(f"""
             QMainWindow, QWidget {{ background:{BG}; color:{TEXT}; font-family:'Noto Sans'; font-size:10pt; }}
             QFrame#panel {{ background:{PANEL}; border:1px solid #26394d; border-radius:10px; }}
@@ -366,15 +341,15 @@ class MainWindow(QMainWindow):
 
         header = QHBoxLayout()
         heading = QVBoxLayout()
-        title = QLabel("LOGITECH  /  ASTRO DEVICE CENTER")
+        title = QLabel("ASTRO A50 AUDIO CENTER")
         title.setObjectName("title")
-        subtitle = QLabel("MICE  •  KEYBOARDS  •  HEADSETS  •  NOBARA LINUX")
+        subtitle = QLabel("HEADSET EQ  •  GAME / CHAT MIX  •  NOBARA LINUX")
         subtitle.setObjectName("muted")
         heading.addWidget(title)
         heading.addWidget(subtitle)
         header.addLayout(heading)
         header.addStretch()
-        self.scan_btn = QPushButton("Scan for devices")
+        self.scan_btn = QPushButton("Scan for headsets")
         self.scan_btn.clicked.connect(self.scan)
         header.addWidget(self.scan_btn)
         layout.addLayout(header)
@@ -383,12 +358,11 @@ class MainWindow(QMainWindow):
         self.tabs.setTabPosition(QTabWidget.TabPosition.West)
         self.tabs.setDocumentMode(True)
         layout.addWidget(self.tabs, 1)
-        self.tabs.addTab(self.build_devices_tab(), "All devices")
-        self.tabs.addTab(self.build_logitech_tab(), "Logitech controls")
+        self.tabs.addTab(self.build_devices_tab(), "Headset")
         self.tabs.addTab(self.build_eq_tab(), "Parametric EQ")
         self.tabs.addTab(self.build_balance_tab(), "Game/Voice balance")
 
-        footer = QLabel("Unofficial community project • Not affiliated with Logitech or ASTRO")
+        footer = QLabel("Unofficial community project • Not affiliated with ASTRO")
         footer.setObjectName("muted")
         layout.addWidget(footer)
         self.scan()
@@ -423,185 +397,6 @@ class MainWindow(QMainWindow):
         note.setObjectName("muted")
         layout.addWidget(note)
         return page
-
-    def build_logitech_tab(self):
-        page = QWidget(); layout = QVBoxLayout(page)
-        intro = QLabel("LOGITECH G MOUSE CONTROLS")
-        intro.setStyleSheet("font-size:18px;font-weight:700;color:#21d4fd;")
-        layout.addWidget(intro)
-        explainer = QLabel("Choose DPI stages for the active mouse profile and bind a mouse button to cycle through them. Available features are reported by libratbag for the connected model.")
-        explainer.setWordWrap(True); explainer.setObjectName("muted"); layout.addWidget(explainer)
-        panel = QFrame(); panel.setObjectName("panel"); box = QVBoxLayout(panel)
-        row = QHBoxLayout(); row.addWidget(QLabel("SUPPORTED MOUSE"))
-        self.logitech_mouse_combo = QComboBox(); self.logitech_mouse_combo.currentIndexChanged.connect(self.load_logitech_mouse)
-        row.addWidget(self.logitech_mouse_combo, 1)
-        refresh = QPushButton("Refresh mice"); refresh.clicked.connect(self.scan_logitech_mice); row.addWidget(refresh)
-        box.addLayout(row)
-        box.addWidget(QLabel("DPI SPEEDS  •  CLICK A DOT TO SELECT A STAGE"))
-        self.dpi_stage_line = DpiStageLine(); self.dpi_stage_line.stageSelected.connect(self.select_dpi_stage)
-        box.addWidget(self.dpi_stage_line)
-        self.dpi_stage_editors = QHBoxLayout(); box.addLayout(self.dpi_stage_editors)
-        cycle_row = QHBoxLayout(); cycle_row.addWidget(QLabel("CYCLE DPI BUTTON"))
-        self.dpi_cycle_button = QComboBox(); cycle_row.addWidget(self.dpi_cycle_button)
-        self.apply_dpi_stages_btn = QPushButton("Save DPI stages and cycle button")
-        self.apply_dpi_stages_btn.setObjectName("primary"); self.apply_dpi_stages_btn.clicked.connect(self.apply_dpi_stages)
-        cycle_row.addWidget(self.apply_dpi_stages_btn); box.addLayout(cycle_row)
-        self.logitech_mouse_status = QLabel("Select a supported Logitech G mouse.")
-        self.logitech_mouse_status.setWordWrap(True); self.logitech_mouse_status.setObjectName("muted")
-        box.addWidget(self.logitech_mouse_status)
-        layout.addWidget(panel, 1)
-        other = QFrame(); other.setObjectName("panel"); other_box = QHBoxLayout(other)
-        text = QLabel("Logitech keyboards and other HID++ devices can be managed in Solaar. A50 controls remain in the headset tabs.")
-        text.setWordWrap(True); other_box.addWidget(text, 1)
-        self.solaar_btn = QPushButton("Open Solaar device settings"); self.solaar_btn.clicked.connect(self.open_solaar); other_box.addWidget(self.solaar_btn)
-        layout.addWidget(other); self.scan_logitech_mice(); return page
-
-    def clear_dpi_stage_editors(self):
-        while self.dpi_stage_editors.count():
-            item = self.dpi_stage_editors.takeAt(0)
-            if item.widget(): item.widget().deleteLater()
-
-    def run_background(self, function, callback):
-        self._background_task_id += 1
-        task_id = self._background_task_id
-        task = BackgroundTask(task_id, function)
-        self._background_tasks[task_id] = task
-        self._background_callbacks[task_id] = callback
-        task.signals.done.connect(self.background_task_done)
-        QThreadPool.globalInstance().start(task)
-
-    def background_task_done(self, task_id, result, error):
-        self._background_tasks.pop(task_id, None)
-        callback = self._background_callbacks.pop(task_id, None)
-        if callback:
-            callback(result, error)
-
-    def scan_logitech_mice(self):
-        current = self.logitech_mouse_combo.currentData() if self.logitech_mouse_combo.count() else None
-        self.logitech_mouse_status.setText("Looking for supported Logitech mice…")
-        self.run_background(
-            logitech_backend.list_mice,
-            lambda mice, error: self.finish_logitech_scan(mice, error, current),
-        )
-
-    def finish_logitech_scan(self, mice, error, previous_device):
-        self.logitech_mouse_combo.blockSignals(True)
-        self.logitech_mouse_combo.clear()
-        if not error:
-            for mouse in mice or []:
-                self.logitech_mouse_combo.addItem(mouse["name"], mouse["device"])
-            if previous_device:
-                index = self.logitech_mouse_combo.findData(previous_device)
-                if index >= 0:
-                    self.logitech_mouse_combo.setCurrentIndex(index)
-        self.logitech_mouse_combo.blockSignals(False)
-        self.solaar_btn.setEnabled(bool(logitech_backend.solaar_path()))
-        if error:
-            self.logitech_mouse_status.setText(error)
-        elif self.logitech_mouse_combo.count():
-            self.load_logitech_mouse()
-        else:
-            self.dpi_stage_line.set_stages([])
-            self.clear_dpi_stage_editors()
-            self.dpi_cycle_button.clear()
-            self.logitech_mouse_status.setText(
-                "No supported mouse found. Install libratbag-ratbagd on Nobara/Fedora, then refresh mice."
-            )
-
-    def current_logitech_mouse(self):
-        return self.logitech_mouse_combo.currentData()
-
-    def load_logitech_mouse(self, *_):
-        device = self.current_logitech_mouse()
-        self.clear_dpi_stage_editors()
-        self.dpi_cycle_button.clear()
-        if not device:
-            return
-        self.logitech_mouse_status.setText(f"Reading {self.logitech_mouse_combo.currentText()}…")
-        self.run_background(
-            lambda: logitech_backend.mouse_snapshot(device),
-            lambda snapshot, error: self.finish_logitech_mouse_load(device, snapshot, error),
-        )
-
-    def finish_logitech_mouse_load(self, device, snapshot, error):
-        if device != self.current_logitech_mouse():
-            return
-        if error:
-            self.dpi_stage_line.set_stages([])
-            self.logitech_mouse_status.setText(error)
-            return
-        profile, stages, count, actions = snapshot
-        self._dpi_profile = profile
-        self._dpi_stages = stages
-        self._dpi_spins = []
-        self.dpi_stage_line.set_stages(
-            [stage["dpi"] for stage in stages],
-            next((i for i, stage in enumerate(stages) if stage["active"]), 0),
-        )
-        for i, stage in enumerate(stages):
-            spin = QSpinBox()
-            spin.setRange(100, 40000)
-            spin.setSingleStep(100)
-            spin.setSuffix(" DPI")
-            spin.setValue(stage["dpi"])
-            spin.valueChanged.connect(lambda _value, ix=i: self.update_dpi_line(ix))
-            self._dpi_spins.append(spin)
-            self.dpi_stage_editors.addWidget(spin)
-        self.dpi_cycle_button.addItem("Choose a button…", -1)
-        for button in range(1, count):
-            self.dpi_cycle_button.addItem(f"Button {button + 1}", button)
-            action = actions[button].lower()
-            if "resolution-cycle-up" in action:
-                self.dpi_cycle_button.setCurrentIndex(self.dpi_cycle_button.count() - 1)
-        self.logitech_mouse_status.setText(
-            f"Loaded {len(stages)} DPI stages for {self.logitech_mouse_combo.currentText()} • click a dot to edit its value."
-        )
-
-    def select_dpi_stage(self, index):
-        if 0 <= index < len(getattr(self, "_dpi_spins", [])):
-            self._dpi_spins[index].setFocus()
-
-    def update_dpi_line(self, index):
-        if hasattr(self, "_dpi_spins"):
-            self.dpi_stage_line.values[index] = self._dpi_spins[index].value()
-            self.dpi_stage_line.update()
-
-    def apply_dpi_stages(self):
-        device = self.current_logitech_mouse()
-        spins = getattr(self, "_dpi_spins", None)
-        if not device or not spins:
-            return
-        values = [spin.value() for spin in spins]
-        button = self.dpi_cycle_button.currentData()
-        if button is None or button < 0:
-            self.logitech_mouse_status.setText("Choose a mouse button for DPI cycling.")
-            return
-        self.apply_dpi_stages_btn.setEnabled(False)
-        self.logitech_mouse_status.setText("Saving DPI stages and button assignment…")
-
-        def save():
-            stages = logitech_backend.set_dpi_stages(device, values)
-            action = logitech_backend.bind_resolution_cycle(device, button)
-            return len(stages), action
-
-        def finished(result, error):
-            self.apply_dpi_stages_btn.setEnabled(True)
-            if error:
-                self.logitech_mouse_status.setText(f"Could not save DPI stages: {error}")
-                return
-            count, action = result
-            self.logitech_mouse_status.setText(
-                f"Saved {count} DPI stages and assigned Button {button + 1} to cycle them ({action})."
-            )
-            self.load_logitech_mouse()
-
-        self.run_background(save, finished)
-
-    def open_solaar(self):
-        binary = logitech_backend.solaar_path()
-        if not binary: self.logitech_mouse_status.setText("Solaar is not installed."); return
-        from PyQt6.QtCore import QProcess
-        if not QProcess.startDetached(binary, ["--window=show"]): self.logitech_mouse_status.setText("Could not start Solaar.")
 
     def build_eq_tab(self):
         page = QWidget(); layout = QVBoxLayout(page)
@@ -955,19 +750,19 @@ class MainWindow(QMainWindow):
         try:
             found = discover()
         except Exception as exc:
-            self.status.setText("Device scan could not complete")
+            self.status.setText("Headset scan could not complete")
             self.status_detail.setText(str(exc))
             return
         if not found:
-            self.status.setText("No Logitech or ASTRO USB device detected")
-            self.status_detail.setText("Connect a device by USB or receiver, then scan again.")
-            self.devices.addItem("No Logitech or ASTRO USB devices found.")
+            self.status.setText("No ASTRO headset detected")
+            self.status_detail.setText("Connect the A50 base station by USB, then scan again.")
+            self.devices.addItem("No ASTRO headset found.")
             return
-        self.status.setText(f"Found {len(found)} connected USB device(s)")
-        self.status_detail.setText("USB discovery identifies hardware; supported mouse controls are shown in Logitech controls.")
+        self.status.setText(f"Found {len(found)} ASTRO device(s)")
+        self.status_detail.setText("Known A50 models are identified by USB vendor and product IDs.")
         for device in found:
-            item = QListWidgetItem(f"{device.name}\nUSB {device.usb_id}  •  {device.detail}")
-            item.setToolTip(f"Manufacturer: {device.manufacturer}\nProduct: {device.product}")
+            item = QListWidgetItem(f"{device.name}\\nUSB {device.usb_id}  •  {device.detail}")
+            item.setToolTip(f"Manufacturer: {device.manufacturer}\\nProduct: {device.product}")
             self.devices.addItem(item)
 
 

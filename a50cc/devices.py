@@ -1,7 +1,7 @@
 """Read-only USB discovery for ASTRO A50 base stations.
 
 Known IDs are deliberately limited to IDs backed by public Linux project
-references. Unknown ASTRO/Logitech USB devices are shown as unverified rather
+references. Unknown ASTRO USB devices are shown as unverified rather
 than being sent guessed commands.
 """
 from dataclasses import dataclass
@@ -38,7 +38,7 @@ def discover():
         if (vid, pid) in KNOWN:
             name, detail = KNOWN[(vid, pid)]
             found.append(DeviceInfo(vid, pid, name, detail, manufacturer or "", product or ""))
-        elif any(s and ("astro" in s.lower() or "logitech" in s.lower())
+        elif any(s and "astro" in s.lower()
                  for s in (manufacturer, product)):
             label = product or manufacturer or "ASTRO/Logitech USB device"
             found.append(DeviceInfo(vid, pid, f"{label} (unverified)", 

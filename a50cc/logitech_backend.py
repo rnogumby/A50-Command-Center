@@ -68,14 +68,14 @@ def _device(device, *args):
 def dpi_stages(device):
     """Return (profile_index, DPI values) for the active profile's resolution slots."""
     profile_text = _device(device, "profile", "active", "get")
-    match = re.search(r"\\b(\\d+)\\b", profile_text)
+    match = re.search(r"\b(\d+)\b", profile_text)
     if not match:
         raise LogitechBackendError(f"Could not read the active profile: {profile_text}")
     profile = int(match.group(1))
     info = _device(device, "profile", str(profile), "get")
     stages = []
     for line in info.splitlines():
-        row = re.match(r"\\s*(\\d+)\\s*:\\s*(\\d+)\\s*dpi\\b(.*)$", line, re.IGNORECASE)
+        row = re.match(r"\s*(\d+)\s*:\s*(\d+)\s*dpi\b(.*)$", line, re.IGNORECASE)
         if row:
             stages.append({"index": int(row.group(1)), "dpi": int(row.group(2)),
                            "active": "active" in row.group(3).lower(),

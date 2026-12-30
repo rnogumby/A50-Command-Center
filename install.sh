@@ -5,6 +5,8 @@ BIN_DIR="${HOME}/.local/bin"
 DESKTOP_DIR="${HOME}/.local/share/applications"
 mkdir -p "$APP_DIR" "$BIN_DIR" "$DESKTOP_DIR"
 cp -r a50cc assets main.py "$APP_DIR/"
+# Remove the obsolete optional mouse backend left by earlier installs.
+rm -f "$APP_DIR/a50cc/logitech_backend.py"
 python3 -m venv "$APP_DIR/.venv"
 "$APP_DIR/.venv/bin/pip" install --upgrade pip
 "$APP_DIR/.venv/bin/pip" install PyQt6 pyusb eh-fifty

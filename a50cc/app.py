@@ -966,8 +966,8 @@ class MainWindow(QMainWindow):
         self.status.setText(f"Found {len(found)} connected USB device(s)")
         self.status_detail.setText("USB discovery identifies hardware; supported mouse controls are shown in Logitech controls.")
         for device in found:
-            item = QListWidgetItem(f"{device.name}\\nUSB {device.usb_id}  •  {device.detail}")
-            item.setToolTip(f"Manufacturer: {device.manufacturer}\\nProduct: {device.product}")
+            item = QListWidgetItem(f"{device.name}\nUSB {device.usb_id}  •  {device.detail}")
+            item.setToolTip(f"Manufacturer: {device.manufacturer}\nProduct: {device.product}")
             self.devices.addItem(item)
 
 

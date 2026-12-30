@@ -373,6 +373,12 @@ class MainWindow(QMainWindow):
         # Read live A50 rocker position often enough for the GUI to follow it.
         self.preset_poll_timer.setInterval(500)
         self.preset_poll_timer.timeout.connect(self.poll_headset_preset)
+        # Connect to the A50 automatically after the window is ready. If the
+        # base station is still starting up, retry quietly until it appears.
+        self.auto_connect_timer = QTimer(self)
+        self.auto_connect_timer.setInterval(5000)
+        self.auto_connect_timer.timeout.connect(self._auto_connect_headset)
+        QTimer.singleShot(500, self._auto_connect_headset)
 
     def build_devices_tab(self):
         page = QWidget()
@@ -409,7 +415,7 @@ class MainWindow(QMainWindow):
         device_row = QHBoxLayout(); device_row.addWidget(QLabel("ONBOARD HEADSET PRESET"))
         self.slot_combo = QComboBox(); self.slot_combo.addItems(["Preset 1", "Preset 2", "Preset 3"])
         self.slot_combo.currentIndexChanged.connect(self.change_onboard_slot); device_row.addWidget(self.slot_combo)
-        self.connect_headset_btn = QPushButton("Connect / read headset"); self.connect_headset_btn.clicked.connect(self.connect_headset); device_row.addWidget(self.connect_headset_btn)
+        self.connect_headset_btn = QPushButton("Connect / read headset"); self.connect_headset_btn.clicked.connect(lambda: self.connect_headset(show_error=True)); device_row.addWidget(self.connect_headset_btn)
         self.device_status = QLabel("Headset not connected"); self.device_status.setObjectName("muted"); device_row.addWidget(self.device_status, 1)
         layout.addLayout(device_row)
 
@@ -471,7 +477,13 @@ class MainWindow(QMainWindow):
         self.point_hz.setValue(int(pt["hz"])); self.point_gain.setValue(float(pt["gain"]))
         self.point_hz.blockSignals(False); self.point_gain.blockSignals(False)
 
-    def connect_headset(self):
+    def _auto_connect_headset(self):
+        if self.headset_connected:
+            self.auto_connect_timer.stop()
+            return
+        self.connect_headset(show_error=False)
+
+    def connect_headset(self, show_error=True):
         try:
             slot, gains, balance = astro_backend.read_headset_state()
             self.active_onboard_slot = slot
@@ -483,19 +495,27 @@ class MainWindow(QMainWindow):
             self._set_headset_state(True, f"Connected • A50 Gen 4 • Preset {slot} • Game/Chat sync active")
             self._refresh_surround_capability()
             self.preset_poll_timer.start()
+            self.auto_connect_timer.stop()
+            return True
         except Exception as exc:
             self.preset_poll_timer.stop()
-            self._set_headset_state(False, "Could not connect / read headset")
+            if show_error:
+                self._set_headset_state(False, "Could not connect / read headset")
+            else:
+                self._set_headset_state(False, f"A50 not connected • retrying in 5 seconds ({exc})")
             self.surround_available = False
             self.surround_status.setText(
                 "Headset not connected. Dolby processing, when supported by the audio input, "
                 "is switched with the physical Dolby button on the headset."
             )
-            QMessageBox.warning(
-                self, "Headset connection failed",
-                f"Could not read an A50 Gen 4 onboard EQ preset.\n\n{exc}\n\n"
-                "Check that the base station is connected by USB and that your user has USB access."
-            )
+            self.auto_connect_timer.start()
+            if show_error:
+                QMessageBox.warning(
+                    self, "Headset connection failed",
+                    f"Could not read an A50 Gen 4 onboard EQ preset.\n\n{exc}\n\n"
+                    "Check that the base station is connected by USB and that your user has USB access."
+                )
+            return False
 
     def poll_headset_preset(self):
         """Mirror physical EQ-button preset changes into the GUI."""

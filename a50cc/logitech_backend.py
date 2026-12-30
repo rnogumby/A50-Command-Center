@@ -61,8 +61,8 @@ def list_mice():
 
 
 def _device(device, *args):
-    # ratbagctl's documented CLI puts the device identifier after the command.
-    return _run(*args, device)
+    # Fedora/Nobara ratbagctl uses: ratbagctl <device> <command> ...
+    return _run(device, *args)
 
 
 def dpi_stages(device):

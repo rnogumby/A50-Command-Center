@@ -307,7 +307,7 @@ class MainWindow(QMainWindow):
         intro = QLabel("PARAMETRIC EQ  /  CUSTOM CURVE")
         intro.setStyleSheet("font-size:18px;font-weight:700;color:#21d4fd;")
         layout.addWidget(intro)
-        explainer = QLabel("Use the five vertical sliders to adjust band gain. Select a slider to fine-tune its frequency and gain below.")
+        explainer = QLabel("Use the five vertical sliders to adjust band gain. Select a band, then use the logarithmic frequency slider or number box below to set its frequency.")
         explainer.setWordWrap(True); explainer.setObjectName("muted"); layout.addWidget(explainer)
 
         device_row = QHBoxLayout(); device_row.addWidget(QLabel("ONBOARD HEADSET PRESET"))
@@ -338,8 +338,15 @@ class MainWindow(QMainWindow):
 
         editor = QFrame(); editor.setObjectName("panel"); row = QHBoxLayout(editor)
         row.addWidget(QLabel("SELECTED BAND • FINE TUNE"))
+        row.addWidget(QLabel("FREQUENCY"))
+        self.frequency_slider = QSlider(Qt.Orientation.Horizontal)
+        self.frequency_slider.setRange(0, 1000)
+        self.frequency_slider.setToolTip("Adjust frequency on a logarithmic scale from 20 Hz to 20 kHz")
+        self.frequency_slider.setMinimumWidth(180)
+        row.addWidget(self.frequency_slider, 1)
         self.point_hz = QSpinBox(); self.point_hz.setRange(20,20000); self.point_hz.setSuffix(" Hz"); self.point_hz.setValue(1000); row.addWidget(self.point_hz)
         self.point_gain = QDoubleSpinBox(); self.point_gain.setRange(-7,7); self.point_gain.setDecimals(1); self.point_gain.setSingleStep(.5); self.point_gain.setSuffix(" dB"); row.addWidget(self.point_gain)
+        self.frequency_slider.valueChanged.connect(self.set_selected_frequency_from_slider)
         self.point_hz.valueChanged.connect(lambda v: self.eq_graph.set_selected_value("hz",v))
         self.point_gain.valueChanged.connect(lambda v: self.eq_graph.set_selected_value("gain",v))
         layout.addWidget(editor)
@@ -370,6 +377,19 @@ class MainWindow(QMainWindow):
         self.eq_graph.refresh()
         self.load_selected_fields(self.eq_graph.selected)
 
+    @staticmethod
+    def frequency_to_slider(hz):
+        import math
+        safe_hz = max(20, min(20000, int(hz)))
+        return int(round(math.log(safe_hz / 20) / math.log(1000) * 1000))
+
+    @staticmethod
+    def slider_to_frequency(position):
+        return int(round(20 * (1000 ** (int(position) / 1000))))
+
+    def set_selected_frequency_from_slider(self, position):
+        self.point_hz.setValue(self.slider_to_frequency(position))
+
     def sync_point_fields(self):
         self.load_selected_fields(self.eq_graph.selected)
 
@@ -377,8 +397,11 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "point_hz") or index < 0 or index >= len(self.eq_graph.points): return
         pt = self.eq_graph.points[index]
         self.point_hz.blockSignals(True); self.point_gain.blockSignals(True)
+        self.frequency_slider.blockSignals(True)
         self.point_hz.setValue(int(pt["hz"])); self.point_gain.setValue(float(pt["gain"]))
+        self.frequency_slider.setValue(self.frequency_to_slider(pt["hz"]))
         self.point_hz.blockSignals(False); self.point_gain.blockSignals(False)
+        self.frequency_slider.blockSignals(False)
 
     def _auto_connect_headset(self):
         if self.headset_connected:

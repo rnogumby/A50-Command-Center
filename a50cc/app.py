@@ -445,7 +445,7 @@ class MainWindow(QMainWindow):
         self.solaar_btn.setEnabled(bool(logitech_backend.solaar_path()))
         if not self.logitech_mouse_combo.count():
             self.logitech_mouse_status.setText(scan_error or
-                "No libratbag mouse found. Install libratbag-tools and start ratbagd; "
+                "No libratbag mouse found. On Nobara/Fedora install libratbag-ratbagd, then refresh; "
                 "unsupported mice will not appear here.")
             self.clear_logitech_button_rows()
         else:

@@ -27,8 +27,8 @@ def _run(*args):
     binary = ratbagctl_path()
     if not binary:
         raise LogitechBackendError(
-            "libratbag's ratbagctl is not installed. Install libratbag-tools "
-            "and make sure ratbagd is running to control supported mice."
+            "ratbagctl is not installed. On Nobara/Fedora install libratbag-ratbagd; elsewhere install your distribution's libratbag tools. "
+            "ratbagd is normally started by D-Bus when ratbagctl is used."
         )
     try:
         result = subprocess.run(

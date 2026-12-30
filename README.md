@@ -1,4 +1,4 @@
-# Logitech + ASTRO Device Center — v1.9
+# Logitech + ASTRO Device Center — v1.10
 
 A native PyQt6 desktop application for Nobara Linux and Linux desktops. It brings supported Logitech mouse controls and ASTRO A50 headset controls into one dark control-center interface.
 
@@ -10,7 +10,7 @@ A native PyQt6 desktop application for Nobara Linux and Linux desktops. It bring
 - The same page can open Solaar for Logitech keyboards, receivers, and other models whose settings Solaar supports.
 - Controls depend on the exact model and Linux backend support. Detection does not imply that every feature can be changed. This app does not send guessed USB or HID++ commands.
 
-The mouse page needs `ratbagctl` and a running `ratbagd`. The Solaar button needs the `solaar` application. These are optional system tools and are not installed into the app's private Python environment by `install.sh`.
+The mouse page needs `ratbagctl` and `ratbagd`. On Nobara or Fedora, install both with `sudo dnf install libratbag-ratbagd`; the daemon is started by D-Bus when needed. Then restart the app and select **Refresh mice**. On other distributions, install the equivalent libratbag package. The Solaar button needs the `solaar` application. These system tools are separate from the app's private Python environment.
 
 ## Onboard EQ presets
 

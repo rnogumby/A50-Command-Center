@@ -2,6 +2,10 @@
 
 A native PyQt6 desktop application for Nobara Linux and Linux desktops, focused on ASTRO A50 headset audio.
 
+## Interface preview
+
+![ASTRO A50 Audio Center EQ sliders](docs/screenshots/eq-sliders.png)
+
 ## Audio controls
 
 - Read, switch, and save the three onboard A50 Gen 4 EQ presets.

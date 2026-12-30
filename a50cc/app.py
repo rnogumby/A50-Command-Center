@@ -41,7 +41,7 @@ def load_eq():
                     try:
                         valid.append({
                             "hz": max(20, min(20000, int(item.get("hz", 1000)))),
-                            "gain": max(-20.0, min(20.0, float(item.get("gain", 0)))),
+                            "gain": max(-7.0, min(7.0, float(item.get("gain", 0)))),
                         })
                     except (TypeError, ValueError):
                         continue
@@ -98,7 +98,7 @@ class EQSliderPanel(QWidget):
             value.setStyleSheet("font-weight:700;color:#42d9f5;")
 
             slider = QSlider(Qt.Orientation.Vertical)
-            slider.setRange(-20, 20)
+            slider.setRange(-7, 7)
             slider.setSingleStep(1)
             slider.setPageStep(3)
             slider.setTickPosition(QSlider.TickPosition.TicksBothSides)
@@ -157,7 +157,7 @@ class EQSliderPanel(QWidget):
             high = 20000 if position == len(ordered) - 1 else ordered[position + 1]["hz"] - 10
             value = max(low, min(high, int(value)))
         else:
-            value = max(-20.0, min(20.0, float(value)))
+            value = max(-7.0, min(7.0, float(value)))
         self.points[self.selected][key] = value
         self.refresh()
         self.pointsChanged.emit()
@@ -339,7 +339,7 @@ class MainWindow(QMainWindow):
         editor = QFrame(); editor.setObjectName("panel"); row = QHBoxLayout(editor)
         row.addWidget(QLabel("SELECTED BAND • FINE TUNE"))
         self.point_hz = QSpinBox(); self.point_hz.setRange(20,20000); self.point_hz.setSuffix(" Hz"); self.point_hz.setValue(1000); row.addWidget(self.point_hz)
-        self.point_gain = QDoubleSpinBox(); self.point_gain.setRange(-20,20); self.point_gain.setDecimals(1); self.point_gain.setSingleStep(.5); self.point_gain.setSuffix(" dB"); row.addWidget(self.point_gain)
+        self.point_gain = QDoubleSpinBox(); self.point_gain.setRange(-7,7); self.point_gain.setDecimals(1); self.point_gain.setSingleStep(.5); self.point_gain.setSuffix(" dB"); row.addWidget(self.point_gain)
         self.point_hz.valueChanged.connect(lambda v: self.eq_graph.set_selected_value("hz",v))
         self.point_gain.valueChanged.connect(lambda v: self.eq_graph.set_selected_value("gain",v))
         layout.addWidget(editor)
@@ -348,7 +348,7 @@ class MainWindow(QMainWindow):
         self.save_headset_btn = QPushButton("SAVE FIVE BANDS TO HEADSET"); self.save_headset_btn.setObjectName("primary"); self.save_headset_btn.setEnabled(False); self.save_headset_btn.clicked.connect(self.save_to_headset); buttons.addWidget(self.save_headset_btn)
         save = QPushButton("SAVE LOCAL PROFILE"); save.setToolTip("EQ changes save automatically; click to save immediately."); save.clicked.connect(self.save_eq); buttons.addWidget(save)
         reset = QPushButton("RESET CURVE"); reset.clicked.connect(self.reset_eq); buttons.addWidget(reset); buttons.addStretch(); layout.addLayout(buttons)
-        warning = QLabel("Use the five sliders to adjust the gain of each EQ band. Local profiles save the band frequencies and gains; the A50 Gen 4 stores five gain values. Frequency positions are not programmable through the verified headset interface.")
+        warning = QLabel("Use the five sliders to adjust each EQ band from −7 to +7 dB. Local profiles save the band frequencies and gains; the A50 Gen 4 stores five gain values. Frequency positions are not programmable through the verified headset interface.")
         warning.setWordWrap(True); warning.setStyleSheet("color:#ffcf70;font-weight:600;"); layout.addWidget(warning)
         self.load_selected_fields(self.eq_graph.selected)
         return page
@@ -364,7 +364,7 @@ class MainWindow(QMainWindow):
         if len(ordered) != 5:
             ordered = [dict(point) for point in DEFAULTS]
         for point, gain in zip(ordered, gains[:5]):
-            point["gain"] = max(-20.0, min(20.0, float(gain)))
+            point["gain"] = max(-7.0, min(7.0, float(gain)))
         self.eq_graph.points = ordered
         self.eq_graph.selected = max(0, min(4, self.eq_graph.selected))
         self.eq_graph.refresh()

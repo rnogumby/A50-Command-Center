@@ -61,7 +61,50 @@ def list_mice():
 
 
 def _device(device, *args):
-    return _run(device, *args)
+    # ratbagctl's documented CLI puts the device identifier after the command.
+    return _run(*args, device)
+
+
+def dpi_stages(device):
+    """Return (profile_index, DPI values) for the active profile's resolution slots."""
+    profile_text = _device(device, "profile", "active", "get")
+    match = re.search(r"\\b(\\d+)\\b", profile_text)
+    if not match:
+        raise LogitechBackendError(f"Could not read the active profile: {profile_text}")
+    profile = int(match.group(1))
+    info = _device(device, "profile", str(profile), "get")
+    stages = []
+    for line in info.splitlines():
+        row = re.match(r"\\s*(\\d+)\\s*:\\s*(\\d+)\\s*dpi\\b(.*)$", line, re.IGNORECASE)
+        if row:
+            stages.append({"index": int(row.group(1)), "dpi": int(row.group(2)),
+                           "active": "active" in row.group(3).lower(),
+                           "default": "default" in row.group(3).lower()})
+    if not stages:
+        raise LogitechBackendError("The active profile did not report any DPI stages.")
+    return profile, stages
+
+
+def set_dpi_stages(device, values):
+    profile, stages = dpi_stages(device)
+    if len(values) != len(stages):
+        raise LogitechBackendError("The number of DPI stages must match the mouse's supported slots.")
+    for stage, dpi in zip(stages, values):
+        allowed = dpi_values(device)
+        dpi = int(dpi)
+        if allowed and dpi not in allowed:
+            raise LogitechBackendError(f"{dpi} DPI is not supported by this mouse.")
+        _device(device, "profile", str(profile), "resolution", str(stage["index"]), "dpi", "set", str(dpi))
+    return dpi_stages(device)[1]
+
+
+def bind_resolution_cycle(device, button):
+    count = button_count(device)
+    button = int(button)
+    if not 0 <= button < count:
+        raise LogitechBackendError("That mouse button is outside the supported range.")
+    _device(device, "button", str(button), "action", "set", "special", "resolution-cycle-up")
+    return button_action(device, button)
 
 
 def dpi_values(device):
@@ -78,10 +121,7 @@ def current_dpi(device):
 
 
 def set_dpi(device, dpi):
-    supported = dpi_values(device)
     dpi = int(dpi)
-    if supported and dpi not in supported:
-        raise LogitechBackendError(f"{dpi} DPI is not listed as supported by this mouse.")
     _device(device, "dpi", "set", str(dpi))
     actual = current_dpi(device)
     if actual != dpi:
